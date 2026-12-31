@@ -111,12 +111,12 @@ def ensure_local_file(path: str) -> Path | None:
     return target
 
 
-def ensure_p2_source_pdfs(subject_slug: str, rows=None):
+def ensure_paper_source_pdfs(subject_slug: str, paper_name: str = "Paper 2", rows=None):
     for row in rows if rows is not None else store.get_library_rows():
         if row.get("subject_slug") != subject_slug:
             continue
         paper = localize_payload(row.get("paper") or {})
-        if paper.get("paper") != "Paper 2":
+        if paper.get("paper") != paper_name:
             continue
         ensure_local_file(paper.get("questionPaperPdf") or "")
 
@@ -301,10 +301,11 @@ def cloud_clear_solution(body, token):
 
 def cloud_exam_prompt(body, token):
     subject_slug = str(body.get("subject") or "")
+    paper_name = str(body.get("paper") or "Paper 2")
     require_teacher(token, subject_slug)
     with WORKSPACE_LOCK:
         rows = sync_workspace()
-        ensure_p2_source_pdfs(subject_slug, rows)
+        ensure_paper_source_pdfs(subject_slug, paper_name, rows)
         return LOCAL.build_exam_prompt(
             subject_slug,
             body.get("title") or "",
@@ -312,16 +313,18 @@ def cloud_exam_prompt(body, token):
             body.get("total_marks"),
             body.get("duration_minutes"),
             body.get("note") or "",
+            paper_name,
         )
 
 
 def cloud_exam_save(body, token):
     subject_slug = str(body.get("subject") or "")
+    paper_name = str(body.get("paper") or "Paper 2")
     user, subject = require_teacher(token, subject_slug)
     with WORKSPACE_LOCK:
         rows = sync_workspace()
-        ensure_p2_source_pdfs(subject_slug, rows)
-        items = LOCAL.resolve_exam_selection(subject_slug, body.get("questions"))
+        ensure_paper_source_pdfs(subject_slug, paper_name, rows)
+        items = LOCAL.resolve_exam_selection(subject_slug, body.get("questions"), paper_name)
         for item in items:
             ensure_local_file(item.get("q") or "")
             ensure_local_file(item.get("ms") or "")
@@ -333,6 +336,7 @@ def cloud_exam_save(body, token):
             body.get("question_count"),
             body.get("questions"),
             body.get("note") or "",
+            paper_name,
         )
         exam = result["exam"]
         upload_exam_files(exam)
