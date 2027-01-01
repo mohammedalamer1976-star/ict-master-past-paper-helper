@@ -129,6 +129,19 @@ def line_text(line) -> str:
     )
 
 
+def line_rect(page, line) -> fitz.Rect:
+    """Return a text line's rectangle in the page's displayed orientation.
+
+    Some Cambridge mark schemes are scanned/saved as sideways PDFs with a
+    /Rotate value of 90 (or 270). PyMuPDF reports their text dictionaries in
+    the original unrotated page space, where the visual "left margin" is not
+    the x=left margin used by the normal question detector. Transform the
+    rectangle into the displayed page space so both detection and cropping
+    use the same coordinates.
+    """
+    return fitz.Rect(line.get("bbox", (0, 0, 0, 0))) * page.rotation_matrix
+
+
 def find_table_start(doc) -> int:
     """First mark-scheme page with the Question / Answer / Marks header."""
     for index, page in enumerate(doc):
@@ -156,7 +169,8 @@ def detect_starts(doc, expected_count: int | None, mark_scheme: bool):
                 text = line_text(line)
                 if not text:
                     continue
-                x0, y0 = line["bbox"][0], line["bbox"][1]
+                rect = line_rect(page, line)
+                x0, y0 = rect.x0, rect.y0
                 if x0 > max_x or not (55 < y0 < 790):
                     continue
                 match = re.match(r"^(\d{1,2})(?=[\s(]|$)", text)
@@ -201,13 +215,14 @@ def _ict_task_headings(doc, mark_scheme: bool):
                 if not match:
                     continue
                 number = int(match.group(1))
-                heading = (number, page_index, line["bbox"][1])
+                rect = line_rect(page, line)
+                heading = (number, page_index, rect.y0)
                 headings.append(heading)
                 # Mark-scheme task headings are left aligned, while later
                 # example screenshots use centred "Task" captions. Remember
                 # every heading for the crop sentinel, but only use the left
                 # aligned ones as real task starts.
-                if (not mark_scheme or line["bbox"][0] <= 100) and number not in found:
+                if (not mark_scheme or rect.x0 <= 100) and number not in found:
                     found[number] = heading
     return found, headings
 
@@ -255,7 +270,7 @@ def question_lines(doc, starts, index: int):
         y_max = end[2] - 2 if end and page_index == end[1] else 792
         for block in doc[page_index].get_text("dict").get("blocks", []):
             for line in block.get("lines", []):
-                line_y = line["bbox"][1]
+                line_y = line_rect(doc[page_index], line).y0
                 if y_min <= line_y <= y_max:
                     yield line_text(line)
 
